@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/tsaikd/KDGoLib/errutil"
+	"golang.org/x/sync/errgroup"
+	yaml "gopkg.in/yaml.v2"
+
 	"github.com/tsaikd/gogstash/config/ctxutil"
 	"github.com/tsaikd/gogstash/config/goglog"
 	"github.com/tsaikd/gogstash/config/logevent"
-	"golang.org/x/sync/errgroup"
-	yaml "gopkg.in/yaml.v2"
 )
 
 // errors
@@ -44,6 +45,12 @@ type Config struct {
 
 	// enable debug channel, used for testing
 	DebugChannel bool `json:"debugch,omitempty" yaml:"debugch"`
+
+	Sentry struct {
+		DSN                  string        `json:"dsn,omitempty" yaml:"dsn"`
+		SyncTransport        bool          `json:"syncTransport,omitempty" yaml:"syncTransport"`
+		SyncTransportTimeout time.Duration `json:"syncTransportTimeout,omitempty" yaml:"syncTransportTimeout"`
+	} `json:"sentry,omitempty" yaml:"sentry"`
 
 	chInFilter  MsgChan // channel from input to filter
 	chFilterOut MsgChan // channel from filter to output

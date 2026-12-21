@@ -4,9 +4,12 @@ import (
 	"context"
 	"net/http"
 	"runtime"
+	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/sirupsen/logrus"
 	"github.com/tsaikd/KDGoLib/futil"
+
 	"github.com/tsaikd/gogstash/config"
 	"github.com/tsaikd/gogstash/config/goglog"
 
@@ -23,7 +26,7 @@ func gogstash(
 	debug bool,
 	pprofAddress string,
 	workerMode bool,
-) error {
+) (err error) {
 	if debug {
 		goglog.Logger.SetLevel(logrus.DebugLevel)
 	}
@@ -41,12 +44,37 @@ func gogstash(
 		return err
 	}
 
+	if conf.Sentry.DSN != "" {
+		var transport sentry.Transport
+		if conf.Sentry.SyncTransport {
+			syncTransport := sentry.NewHTTPSyncTransport()
+			if conf.Sentry.SyncTransportTimeout > 0 {
+				syncTransport.Timeout = conf.Sentry.SyncTransportTimeout
+			}
+			transport = syncTransport
+		}
+
+		if err := sentry.Init(sentry.ClientOptions{
+			Dsn:              conf.Sentry.DSN,
+			TracesSampleRate: 1.0,
+			Transport:        transport,
+		}); err != nil {
+			return err
+		}
+		goglog.Logger.ConfigSentry(sentry.CurrentHub())
+
+		defer func() {
+			goglog.Logger.Trace(err)
+			goglog.Logger.FlushSentry(5 * time.Second)
+		}()
+	}
+
 	// use worker mode when user need more than one worker
 	if conf.Worker > 1 && !workerMode {
 		return startWorkers(ctx, conf.Worker)
 	}
 
-	if err = conf.Start(ctx); err != nil {
+	if err := conf.Start(ctx); err != nil {
 		return err
 	}
 
@@ -64,11 +92,14 @@ func gogstash(
 	return conf.Wait()
 }
 
+// defaultConfigFile is the default config file name used when no config path is provided
+const defaultConfigFile = "config.json"
+
 func searchConfigPath() string {
-	for _, path := range []string{"config.json", "config.yaml", "config.yml"} {
+	for _, path := range []string{defaultConfigFile, "config.yaml", "config.yml"} {
 		if futil.IsExist(path) {
 			return path
 		}
 	}
-	return "config.json"
+	return defaultConfigFile
 }

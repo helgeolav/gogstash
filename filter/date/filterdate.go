@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tengattack/jodatime"
+
 	"github.com/tsaikd/gogstash/config"
 	"github.com/tsaikd/gogstash/config/goglog"
 	"github.com/tsaikd/gogstash/config/logevent"
@@ -26,10 +27,11 @@ const DefaultTarget = "@timestamp"
 type FilterConfig struct {
 	config.FilterConfig
 
-	Format []string `json:"format"` // date parse format
-	Source string   `json:"source"` // source message field name
-	Joda   bool     `json:"joda"`   // whether using joda time format
-	Target string   `json:"target"` // target field where date should be stored
+	Format               []string `json:"format"`                  // date parse format
+	Source               string   `json:"source"`                  // source message field name
+	Joda                 bool     `json:"joda"`                    // whether using joda time format
+	Target               string   `json:"target"`                  // target field where date should be stored
+	ComputeYearIfMissing bool     `json:"compute_year_if_missing"` // try to find missing year; dont support logs older than 1 year
 
 	timeParser func(layout, value string) (time.Time, error)
 }
@@ -42,9 +44,10 @@ func DefaultFilterConfig() FilterConfig {
 				Type: ModuleName,
 			},
 		},
-		Format: []string{time.RFC3339Nano},
-		Source: "message",
-		Target: DefaultTarget,
+		Format:               []string{time.RFC3339Nano},
+		Source:               "message",
+		Target:               DefaultTarget,
+		ComputeYearIfMissing: false,
 	}
 }
 
@@ -75,7 +78,8 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 		err       error
 	)
 	for _, thisFormat := range f.Format {
-		if thisFormat == "UNIX" {
+		switch thisFormat {
+		case "UNIX":
 			var sec, nsec int64
 			value := event.Get(f.Source)
 			switch value := value.(type) {
@@ -88,7 +92,7 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 				continue
 			}
 			timestamp = time.Unix(sec, nsec)
-		} else if thisFormat == "UNIXNANO" {
+		case "UNIXNANO":
 			var nsec int64
 			value := event.Get(f.Source)
 			switch v := value.(type) {
@@ -105,8 +109,20 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 				continue
 			}
 			timestamp = time.Unix(0, nsec)
-		} else {
+		default:
 			timestamp, err = f.timeParser(thisFormat, event.GetString(f.Source))
+			if timestamp.Year() == 0 && f.ComputeYearIfMissing {
+				now := time.Now()
+
+				timestamptest := time.Date(now.Year(), timestamp.Month(), timestamp.Day(), timestamp.Hour(), timestamp.Minute(), timestamp.Second(), timestamp.Nanosecond(), timestamp.Location())
+				if timestamptest.After(now) {
+					timestamp = time.Date(now.Year()-1, timestamp.Month(), timestamp.Day(), timestamp.Hour(), timestamp.Minute(), timestamp.Second(), timestamp.Nanosecond(), timestamp.Location())
+				} else {
+					timestamp = timestamptest
+				}
+
+				err = nil
+			}
 		}
 		if err == nil {
 			break
@@ -127,16 +143,14 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 	return event, true
 }
 
-func convertFloat(value float64) (int64, int64) {
-	sec := int64(value)
+func convertFloat(value float64) (sec int64, nsec int64) {
+	sec = int64(value)
 	rounded := value - float64(sec)
-	nsec := int64(rounded * 1000000000)
+	nsec = int64(rounded * 1000000000)
 	return sec, nsec
 }
 
-func convert(s string) (int64, int64, error) {
-	var sec, nsec int64
-	var err error
+func convert(s string) (sec int64, nsec int64, err error) {
 	dot := strings.Index(s, ".")
 
 	if indexOfe := strings.Index(s, "e"); dot == 1 && indexOfe != -1 {

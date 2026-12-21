@@ -6,10 +6,11 @@ import (
 
 	"github.com/tsaikd/KDGoLib/errutil"
 	"github.com/tsaikd/KDGoLib/timeutil"
+	"gopkg.in/redis.v5"
+
 	"github.com/tsaikd/gogstash/config"
 	"github.com/tsaikd/gogstash/config/goglog"
 	"github.com/tsaikd/gogstash/config/logevent"
-	"gopkg.in/redis.v5"
 )
 
 // ModuleName is the name used in config file
@@ -17,6 +18,12 @@ const ModuleName = "redis"
 
 // ErrorTag tag added to event when process module failed
 const ErrorTag = "gogstash_output_redis_error"
+
+// redis data types
+const (
+	dataTypeList    = "list"
+	dataTypeChannel = "channel"
+)
 
 // OutputConfig holds the configuration json fields and internal objects
 type OutputConfig struct {
@@ -41,7 +48,7 @@ func DefaultOutputConfig() OutputConfig {
 		},
 		Host:              []string{"localhost:6379"},
 		Key:               "gogstash",
-		DataType:          "list",
+		DataType:          dataTypeList,
 		Timeout:           5,
 		ReconnectInterval: 1,
 		Connections:       10,
@@ -101,13 +108,13 @@ func (t *OutputConfig) Output(ctx context.Context, event logevent.LogEvent) (err
 		}
 
 		switch t.DataType {
-		case "list":
+		case dataTypeList:
 			if _, err = t.client.RPush(key, raw).Result(); err == nil {
-				return
+				return nil
 			}
-		case "channel":
+		case dataTypeChannel:
 			if _, err = t.client.Publish(key, string(raw)).Result(); err == nil {
-				return
+				return nil
 			}
 		default:
 			return ErrorUnsupportedDataType1.New(nil, t.DataType)

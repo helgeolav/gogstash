@@ -9,6 +9,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	lru "github.com/hashicorp/golang-lru"
 	geoip2 "github.com/oschwald/geoip2-golang"
+
 	"github.com/tsaikd/gogstash/config"
 	"github.com/tsaikd/gogstash/config/goglog"
 	"github.com/tsaikd/gogstash/config/logevent"
@@ -19,6 +20,25 @@ const ModuleName = "geoip2"
 
 // ErrorTag tag added to event when process geoip2 failed
 const ErrorTag = "gogstash_filter_geoip2_error"
+
+// geoip2 output field keys
+const (
+	fieldName      = "name"
+	fieldCode      = "code"
+	fieldLatitude  = "latitude"
+	fieldLongitude = "longitude"
+	fieldLocation  = "location"
+
+	fieldCity          = "city"
+	fieldContinent     = "continent"
+	fieldContinentCode = "continent_code"
+	fieldCountry       = "country"
+	fieldCountryCode   = "country_code"
+	fieldCountryName   = "country_name"
+	fieldTimezone      = "timezone"
+
+	defaultKey = "geoip"
+)
 
 // FilterConfig holds the configuration json fields and internal objects
 type FilterConfig struct {
@@ -51,7 +71,7 @@ func DefaultFilterConfig() FilterConfig {
 			},
 		},
 		DBPath:      "GeoLite2-City.mmdb",
-		Key:         "geoip",
+		Key:         defaultKey,
 		QuietFail:   false, // backwards compatible
 		SkipPrivate: false,
 		FlatFormat:  false,
@@ -87,6 +107,7 @@ func InitHandler(
 	conf.watcher, err = fsnotify.NewWatcher()
 	if err != nil {
 		goglog.Logger.Errorf("%s failed to init watcher, %s", ModuleName, err.Error())
+		return nil, err
 	}
 	err = conf.watcher.Add(conf.DBPath)
 	if err != nil {
@@ -158,14 +179,14 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 	}
 
 	if f.FlatFormat {
-		m := map[string]interface{}{
-			"continent_code": record.Continent.Code,
-			"country_code":   record.Country.IsoCode,
-			"country_name":   record.Country.Names["en"],
-			"ip":             ipstr,
-			"latitude":       record.Location.Latitude,
-			"location":       []float64{record.Location.Longitude, record.Location.Latitude},
-			"longitude":      record.Location.Longitude,
+		m := map[string]any{
+			fieldContinentCode: record.Continent.Code,
+			fieldCountryCode:   record.Country.IsoCode,
+			fieldCountryName:   record.Country.Names["en"],
+			"ip":               ipstr,
+			fieldLatitude:      record.Location.Latitude,
+			fieldLocation:      []float64{record.Location.Longitude, record.Location.Latitude},
+			fieldLongitude:     record.Location.Longitude,
 		}
 		if record.City.Names != nil {
 			m["city_name"] = record.City.Names["en"]
@@ -178,32 +199,32 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 			m["region_name"] = record.Subdivisions[0].Names["en"]
 		}
 		if record.Location.TimeZone != "" {
-			m["timezone"] = record.Location.TimeZone
+			m[fieldTimezone] = record.Location.TimeZone
 		}
 		event.SetValue(f.Key, m)
 	} else {
-		m := map[string]interface{}{
-			"city": map[string]interface{}{
-				"name": record.City.Names["en"],
+		m := map[string]any{
+			fieldCity: map[string]any{
+				fieldName: record.City.Names["en"],
 			},
-			"continent": map[string]interface{}{
-				"code": record.Continent.Code,
-				"name": record.Continent.Names["en"],
+			fieldContinent: map[string]any{
+				fieldCode: record.Continent.Code,
+				fieldName: record.Continent.Names["en"],
 			},
-			"country": map[string]interface{}{
-				"code": record.Country.IsoCode,
-				"name": record.Country.Names["en"],
+			fieldCountry: map[string]any{
+				fieldCode: record.Country.IsoCode,
+				fieldName: record.Country.Names["en"],
 			},
-			"ip":        ipstr,
-			"latitude":  record.Location.Latitude,
-			"location":  []float64{record.Location.Longitude, record.Location.Latitude},
-			"longitude": record.Location.Longitude,
-			"timezone":  record.Location.TimeZone,
+			"ip":           ipstr,
+			fieldLatitude:  record.Location.Latitude,
+			fieldLocation:  []float64{record.Location.Longitude, record.Location.Latitude},
+			fieldLongitude: record.Location.Longitude,
+			fieldTimezone:  record.Location.TimeZone,
 		}
 		if len(record.Subdivisions) > 0 {
-			m["region"] = map[string]interface{}{
-				"code": record.Subdivisions[0].IsoCode,
-				"name": record.Subdivisions[0].Names["en"],
+			m["region"] = map[string]any{
+				fieldCode: record.Subdivisions[0].IsoCode,
+				fieldName: record.Subdivisions[0].Names["en"],
 			}
 		}
 		event.SetValue(f.Key, m)
@@ -223,17 +244,17 @@ func (f *FilterConfig) privateIP(ip net.IP) bool {
 
 // reloadFile reloads a new file from disk and invalidates the cache
 func (fc *FilterConfig) reloadFile() {
-	newDb, err := geoip2.Open(fc.DBPath)
+	newDB, err := geoip2.Open(fc.DBPath)
 	if err != nil {
 		goglog.Logger.Errorf("%s failed to update %s: %s", ModuleName, fc.DBPath, err.Error())
 		return
 	}
-	oldDb := fc.db
+	oldDB := fc.db
 	fc.dbMtx.Lock()
-	fc.db = newDb
+	fc.db = newDB
 	fc.dbMtx.Unlock()
 	fc.cache.Purge()
-	oldDb.Close()
+	oldDB.Close()
 	goglog.Logger.Infof("%s reloaded file %s", ModuleName, fc.DBPath)
 }
 

@@ -14,6 +14,9 @@ import (
 // ModuleName is the name used in config file
 const ModuleName = "url_param"
 
+// defaultSourceField is the default source field name to parse url params from
+const defaultSourceField = "request_url"
+
 // FilterConfig holds the configuration json fields and internal objects
 type FilterConfig struct {
 	config.FilterConfig
@@ -26,7 +29,7 @@ type FilterConfig struct {
 	includeAll  bool
 
 	// url_decode params, "all_fields" or "*" decode all params values
-	UrlDecode []string `json:"url_decode"`
+	URLDecode []string `json:"url_decode"`
 	decodeAll bool
 
 	// prefix for param name, default: request_url_args_
@@ -43,9 +46,9 @@ func DefaultFilterConfig() FilterConfig {
 				Type: ModuleName,
 			},
 		},
-		Source:            "request_url",
+		Source:            defaultSourceField,
 		IncludeKeys:       []string{"*"},
-		UrlDecode:         []string{"*"},
+		URLDecode:         []string{"*"},
 		Prefix:            "request_url_args_",
 		RemoveEmptyValues: true,
 	}
@@ -73,7 +76,7 @@ func InitHandler(
 		conf.includeAll = false
 	}
 
-	if len(conf.UrlDecode) > 0 && conf.UrlDecode[0] == "*" {
+	if len(conf.URLDecode) > 0 && conf.URLDecode[0] == "*" {
 		conf.decodeAll = true
 	} else {
 		conf.decodeAll = false
@@ -81,7 +84,7 @@ func InitHandler(
 
 	if conf.Prefix != "" {
 		if strings.Contains(conf.Prefix, ".") {
-			return nil, fmt.Errorf("prefix can not includ dot(\".\")")
+			return nil, fmt.Errorf("prefix can not include dot(\".\")")
 		}
 	}
 
@@ -108,7 +111,7 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 		return event, false
 	}
 
-	//url decode
+	// url decode
 	if f.decodeAll {
 		for k, v := range params {
 			if nv, err := url.PathUnescape(v[0]); err != nil {
@@ -116,7 +119,7 @@ func (f *FilterConfig) Event(ctx context.Context, event logevent.LogEvent) (loge
 			}
 		}
 	} else {
-		for _, k := range f.UrlDecode {
+		for _, k := range f.URLDecode {
 			if v := params.Get(k); v != "" {
 				if nv, err := url.PathUnescape(v); err != nil {
 					params.Set(k, nv)

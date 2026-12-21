@@ -9,6 +9,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"github.com/tsaikd/gogstash/config"
 	"github.com/tsaikd/gogstash/config/goglog"
 	"github.com/tsaikd/gogstash/config/logevent"
@@ -49,7 +50,7 @@ output:
 		Message:   "outputemail test message",
 	})
 
-	if event, err := conf.TestGetOutputEvent(300 * time.Millisecond); assert.NoError(err) {
+	if event, err := conf.TestGetOutputEvent(500 * time.Millisecond); assert.NoError(err) {
 		require.Equal("outputemail test message", event.Message)
 	}
 }

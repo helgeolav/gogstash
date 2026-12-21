@@ -11,6 +11,7 @@ import (
 	"github.com/olivere/elastic/v7"
 	"github.com/sirupsen/logrus"
 	"github.com/tsaikd/KDGoLib/errutil"
+
 	"github.com/tsaikd/gogstash/config"
 	"github.com/tsaikd/gogstash/config/goglog"
 	"github.com/tsaikd/gogstash/config/logevent"
@@ -28,6 +29,7 @@ type OutputConfig struct {
 	DocumentType    string   `json:"document_type"`     // type name to log
 	DocumentID      string   `json:"document_id"`       // id to log, used if you want to control id format
 	RetryOnConflict int      `json:"retry_on_conflict"` // the number of times Elasticsearch should internally retry an update/upserted document
+	OpType          string   `json:"op_type"`           // allowed: "index" | "create"
 	Username        string   `json:"username"`          // basic auth username to Elasticsearch
 	Password        string   `json:"password"`          // basic auth password to Elasticsearch
 	SimpleClient    bool     `json:"simple_client"`     // if set uses simpleclient instead of newclient, disables some functionality
@@ -75,6 +77,7 @@ func DefaultOutputConfig() OutputConfig {
 			},
 		},
 		RetryOnConflict:                  1,
+		OpType:                           "index",
 		BulkActions:                      1000,    // 1000 actions
 		BulkSize:                         5 << 20, // 5 MB
 		BulkFlushInterval:                30 * time.Second,
@@ -94,14 +97,14 @@ type errorLogger struct {
 }
 
 // Printf log format string to error level
-func (l *errorLogger) Printf(format string, args ...interface{}) {
+func (l *errorLogger) Printf(format string, args ...any) {
 	l.logger.Errorf(format, args...)
 }
 
 type jsonDecoder struct{}
 
 // Decode decodes with jsoniter.Unmarshal
-func (u *jsonDecoder) Decode(data []byte, v interface{}) error {
+func (u *jsonDecoder) Decode(data []byte, v any) error {
 	return jsoniter.Unmarshal(data, v)
 }
 
@@ -198,12 +201,22 @@ func (t *OutputConfig) Output(ctx context.Context, event logevent.LogEvent) (err
 	index = strings.ToLower(index)
 	id := event.Format(t.DocumentID)
 
-	indexRequest := elastic.NewBulkIndexRequest().
-		Index(index).
-		RetryOnConflict(t.RetryOnConflict).
-		Id(id).
-		Doc(event)
-	t.processor.Add(indexRequest)
+	// Data streams only support op_type='create' in Bulk API.
+	// When OpType is "create", we use BulkCreateRequest and do not set RetryOnConflict.
+	if strings.EqualFold(t.OpType, "create") {
+		createReq := elastic.NewBulkCreateRequest().
+			Index(index).
+			Id(id).
+			Doc(event)
+		t.processor.Add(createReq)
+	} else {
+		indexReq := elastic.NewBulkIndexRequest().
+			Index(index).
+			RetryOnConflict(t.RetryOnConflict).
+			Id(id).
+			Doc(event)
+		t.processor.Add(indexReq)
+	}
 
 	return
 }
